@@ -1,0 +1,497 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Ibiza Invaders — v5</title>
+  <style>
+    html,body{margin:0;background:#000;color:#fff;font-family:ui-monospace,Menlo,monospace}
+    .wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px}
+    .neon{text-shadow:0 0 10px #22d3ee,0 0 20px #22d3ee}
+    .panel{border:1px solid #22d3ee55;border-radius:16px;box-shadow:0 0 30px #22d3ee44;overflow:hidden;position:relative}
+    button{background:#22d3ee;color:#000;border:none;padding:10px 18px;border-radius:12px;font-weight:800;cursor:pointer;box-shadow:0 0 18px #22d3ee66}
+    kbd{background:#ffffff1a;padding:2px 6px;border-radius:6px}
+    .msg{font-size:12px;color:#ffffff99}
+    .overlay{
+      position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+      background:rgba(0,0,0,.7); backdrop-filter: blur(2px); flex-direction:column; gap:12px;
+      text-align:center; padding:20px;
+    }
+    .btn-amber{background:#f59e0b;box-shadow:0 0 18px #f59e0b66}
+    .chip{background:#ffffff14;border:1px solid #ffffff29;border-radius:999px;padding:.25rem .6rem;font-size:12px;margin:0 .15rem}
+    .field{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+    .input{padding:8px 10px;border-radius:10px;border:1px solid #ffffff3a;background:#00000055;color:#fff;min-width:260px}
+    .legend{font-size:12px;color:#ffffffa6}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1 class="neon">IBIZA <span style="color:#f0abfc">INVADERS</span> — v5</h1>
+  <div>
+    <span class="chip">🌴 Holidays</span>
+    <span class="chip">🏨 Hotels</span>
+    <span class="chip">🍔 Burgers</span>
+    <span class="chip">🐄 Cow Bomb</span>
+    <span class="chip">🍺 Beer</span>
+  </div>
+  <div class="legend">
+    <kbd>← →</kbd> move · <kbd>Space</kbd> shoot · <kbd>A</kbd> burger (x5, cooldown) · <kbd>S</kbd> Cow Bomb (x1, cooldown)
+  </div>
+  <button id="startBtn">START</button>
+  <div class="panel" style="width:860px;height:620px">
+    <canvas id="game" width="860" height="620" tabindex="0"></canvas>
+
+    <!-- Stage 1 Prize (beer at Ryans) -->
+    <div id="prizeL1" class="overlay" style="display:none">
+      <div style="font-size:42px;letter-spacing:2px" class="neon">FINAL BOSS</div>
+      <canvas id="bossCanvas" width="240" height="240" style="border-radius:16px; box-shadow:0 0 30px #f472b6;"></canvas>
+      <div style="max-width:720px;font-size:16px;line-height:1.4">
+        Congrats! You cleared Stage 1. <br/>
+        <strong>You won a beer at all Ryans.</strong> 🍺
+      </div>
+      <form id="emailForm" class="field" onsubmit="return false;">
+        <input id="emailInput" class="input" type="email" placeholder="your@email.com" required/>
+        <button id="claimBtn" class="btn-amber" type="submit">CLAIM PRIZE</button>
+      </form>
+      <div id="l1Claimed" style="display:none;color:#ffd166">Prize sent (simulation) — Check your inbox!</div>
+      <button id="nextBtn" class="btn-amber" disabled>CONTINUE TO STAGE 2</button>
+    </div>
+
+    <!-- Stage 2 Prize (free burger at 666) -->
+    <div id="prizeL2" class="overlay" style="display:none">
+      <div style="font-size:42px;letter-spacing:2px" class="neon">YOU WIN!</div>
+      <canvas id="bossCanvas2" width="240" height="240" style="border-radius:16px; box-shadow:0 0 30px #f472b6;"></canvas>
+      <div style="max-width:720px;font-size:16px;line-height:1.4">
+        Stage 2 cleared. <br/>
+        <strong>Prize: 1 free hamburger at 666 de San Antonio, Ibiza.</strong> 🍔
+      </div>
+      <button id="nextBtn2" class="btn-amber">CONTINUE TO STAGE 3</button>
+    </div>
+
+    <!-- Final Win -->
+    <div id="finalWin" class="overlay" style="display:none">
+      <div style="font-size:42px;letter-spacing:2px" class="neon">IBIZA INVADERS — COMPLETE!</div>
+      <div style="max-width:720px;font-size:16px;line-height:1.4">
+        You defeated all stages (6·6·6 → R → Y). Thanks for playing!
+      </div>
+      <button id="restartBtn" class="btn-amber">PLAY AGAIN</button>
+    </div>
+  </div>
+  <div class="msg" id="status">Ready. Press START, then click the canvas if your browser asks.</div>
+</div>
+
+<script>
+(function(){
+const W=860,H=620;
+const cvs=document.getElementById('game');
+const ctx=cvs.getContext('2d');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+
+const prizeL1 = document.getElementById('prizeL1');
+const bossCanvas = document.getElementById('bossCanvas');
+const bossCtx = bossCanvas.getContext('2d');
+const emailForm = document.getElementById('emailForm');
+const emailInput = document.getElementById('emailInput');
+const claimBtn = document.getElementById('claimBtn');
+const l1Claimed = document.getElementById('l1Claimed');
+const nextBtn = document.getElementById('nextBtn');
+
+const prizeL2 = document.getElementById('prizeL2');
+const bossCanvas2 = document.getElementById('bossCanvas2');
+const bossCtx2 = bossCanvas2.getContext('2d');
+const nextBtn2 = document.getElementById('nextBtn2');
+
+const finalWin = document.getElementById('finalWin');
+const restartBtn = document.getElementById('restartBtn');
+
+// Email typing fix: don't block keys inside inputs
+function isTypingInInput(e) {
+  const tag = (e.target && e.target.tagName) || '';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable;
+}
+
+// Audio (initialized on START)
+let audioCtx = null;
+const SFX = {beep:()=>{}, wah:()=>{}, boom:()=>{}, win:()=>{}, cow:()=>{}};
+
+function initAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    const tone=(f=440,d=0.07,type='square',g=0.03)=>{ const t=audioCtx.currentTime; const o=audioCtx.createOscillator(); const gn=audioCtx.createGain(); o.type=type; o.frequency.value=f; gn.gain.value=g; o.connect(gn); gn.connect(audioCtx.destination); o.start(t); o.stop(t+d);};
+    const beep=(f=520)=>tone(f,0.06,'square',0.03);
+    const wah=()=>{ const t=audioCtx.currentTime; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); const f=audioCtx.createGain(); const l=audioCtx.createOscillator(); o.type='sawtooth'; o.frequency.value=160; g.gain.value=0.02; l.type='sine'; l.frequency.value=7; l.connect(f.gain); o.connect(f); f.connect(g); g.connect(audioCtx.destination); o.start(t); l.start(t); o.stop(t+0.25); l.stop(t+0.25);};
+    const boom=()=>tone(120,0.12,'square',0.06);
+    const win=()=>tone(880,0.15,'triangle',0.06);
+    const cow=()=>tone(90,0.35,'square',0.08);
+    SFX.beep=beep; SFX.wah=wah; SFX.boom=boom; SFX.win=win; SFX.cow=cow;
+  } catch(e) { console.warn('Audio init error', e); }
+}
+
+// Sprite (same embedded base64 as v3)
+const enemyImg = new Image();
+enemyImg.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAADAFBMVEVNQlTdx8NtREvc3NyZhoePUli8qaTj5ORXS1KtaGfKy8tUQ0yzV2PAeIHo29fDxMT+6OnOt7OSX2jS1NOLd3pdOkXUlmVrWWKzh2ZgT1jIcXDVqINbTFS/aHLGd3zTa3a2bWvLlZh7SVOOWWFiU12cWFnMpqVhQUxFPUudc3W0UVu1cG6uZGOvmJi2ZmOmUWKiYVi7l5L79fS6bmutYGPWuLafanW5YGf19va4XWNUQlRLQVCSfYB5Q0qthYDWwLz6+fmzaGi8cXrQgYlOODXx8fHqwMbSh5CvX2lOQEjHsa3Adnr////t7e6lXmSvanFPOkS3oZ60aXPp6uq3aGicf3yzaWtdSFrXnKBOPUtdRFKlZ2pzSVCLSlhtTTXHgIh7aXSkY2mcXWGFUl2+X2t/WGOOb2h0YmloSFRnOUfFfYG4aWmvkoq+jJS3Z2dQRk+scHJMQUycYmjAWWC7aWxmV15GO0jAdm7QcYC8cW55U12NbXjAcnVGPlF1YmNtXF6pb3xuXWVsUl9hQEa+ZWideWLeo6ixZmbv3+Lptbry3N7KZGvFa23BamlURlDIi41HQE67bHByQ1O4anv7/Pz28vKDYGO8aWnakJeCamvHlX1oSlq5kYm/amxpUVT/+/t8Y2u+ZWyoZWW1bnu8bnPEdHPGiE3HbHppUUvOq7KGV198Yl2CTFD17+5PQE3k09NxSlqsdnysX3BAOUnr7OxlRE9TRFmyZmx5aGypXFq2d3z+/Pzu8PDAbHOjRlbZ2dngzctzWU27h4vu6eZVSVy6fYTy8/O6cXRgR06DcHW5YHDf4ODu2M51Wl68hIlYP0a2dHS/d2XDoJq4ZWx/dGv50tdLP0VNN0FRQ0udZ2+6cl7n5+fHx8fEbnFMRE54TVbAcHDP0NC8YmVQSFJJQ01iQVj39/dhSj6XQE78+PaRTk2uR0v/9vfzyND/7vD3zdRAOjqhb2ZZPlCue3Khjo7DemiYYXJrT1mwY3lrRl12RVTy6+nChYL+/f3V19f////EG8YYAAABAHRSTlP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AU/cHJQAACPpJREFUeNrdl3tUkmkexxFFLuqaCtvRSPEWaIiWpHhLscwLr3hDTaJNqRSjRFTsMmoJFl3MMC1rGycjqcnMstKirXR3MjWnaKpVG1FT09O2O23LcWq7aPu8anPS1Gl3z/6zn3OEF8/7/Ty/98fz8rwP4sN/CeL/WDCEMx0NHwpYfOjQ4sXHoQBGTJ8pLujLBWgtGhp5d14vLMxMz3+Jf6N/428OQVCXtuHLBDFaBvRdo1mYYVSUSxR4iTIMMzMDjndQAK7hVwVDWuidvxmIGBoOGxj44n0N8I98DVxcDMNcXML0GvdCbaOzCrpGoe/DDA0No1wMhvGtiVdTWvFXHz165AscBr7DUVELFswJwM0sGBqFlizaOBwbG+uLv5ovcRgHvOfPdXBISUmpOFqRvHOpHoSbSYAb8d+4dCe+tRWfmDJXYjkB0ZLo4GBp6SCRzL179+zZ5J16UN/0Ahykt9Hp0dHWisREMDwcJWKIGBgiAHwG1QDF0eTvw9HTCbQjG2OTz+bl5UtA0ZZwBoMpwhQZiTqNiorAAezBEC2/2Z532OXjVXwq0C81823N2759uwRcNTw4iMMYGRl1fhSMleMgyTt8Hj30mQB3yACfmCeRwHkgGIsbFYk6O4FhzDSWxgwMECXb78ZC2qkCLeSbkpgCdx6++LHhO2s6a0LFsGDcIRKJBkQ94iLQC4dhSH+KoK8hJeVqvuUvAjB8T2ePWFwTGjqu6BSJegBPn4puES0lFYtNJwvaGL7S/HzQaDgMGjAwMAAGRPT0iEM/AofHEQG/SxdjkqDhXIU0X0oc7z1xQATyiB4fHx/xJwIfGJBXiEFr8Ie6Jgn0d9+VzrUcbzMGA6oVIXx8FGJYMZEX9/g8BR8VAIq4R3P2XNvkCt5VzB2bOXDxGNArHzF8ss8ENeOIxQpKLiU3mxLa/u136MkVDOFfw3ONiCkC5RcZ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";
+
+// Game state
+let running=false, gameOver=false, level=1, score=0;
+let keys={};
+let lastShot=0, step=0;
+const player={x:W/2-30,y:H-70,w:60,h:18,speed:6};
+let bullets=[], burgers=[], cows=[], enemies=[];
+
+// Boosters & cooldowns
+let burgerBoosts=5, cowBoosts=1;
+const BURGER_CD = 700; // ms
+const COW_CD = 2000;   // ms (così si vede l'animazione del cooldown)
+let lastBurger= -BURGER_CD, lastCow = -COW_CD;
+
+// Mini-boss (spawns when cow is launched)
+let miniBoss = null; // {x,y,w,h,hp,maxHp,alive}
+
+// Patterns
+function pattern_6(){ return [
+  "01110",
+  "10001",
+  "10000",
+  "11110",
+  "10001",
+  "10001",
+  "01110"
+];}
+function pattern_r(){ return [
+  "1110",
+  "1001",
+  "1001",
+  "1110",
+  "1010",
+  "1001",
+  "1001"
+];}
+function pattern_y(){ return [
+  "10001",
+  "01010",
+  "00100",
+  "00100",
+  "00100",
+  "00100",
+  "00100"
+];}
+
+function resetEnemies() {
+  enemies.length=0;
+  if (level===1) {
+    // Tighter layout so 6·6·6 fits nicely
+    const p = pattern_6();
+    const gapCol = 2;
+    const cols = p[0].length*3 + gapCol*2; // 19
+    const rows = p.length;                // 7
+    const cell = 14;
+    const scale = 2.6; // total width ≈ 19*14*2.6 = 691.6 px
+    const eW = 52, eH = 52;
+    const totalW = cols*cell*scale;
+    const offsetX = (W - totalW)/2;
+    const offsetY = 80;
+    for (let r=0;r<rows;r++) {
+      for (let c=0;c<cols;c++) {
+        let bit='0';
+        const block = (c < p[0].length) ? 0 : (c < p[0].length+gapCol+p[0].length) ? 1 : (c < p[0].length*2 + gapCol*2 + p[0].length) ? 2 : -1;
+        if (block>=0) {
+          const cIn = c - block*(p[0].length+gapCol);
+          if (cIn>=0 && cIn<p[0].length) bit = p[r][cIn];
+        }
+        if (bit==='1') {
+          const x = offsetX + c*cell*scale;
+          const y = offsetY + r*cell*scale;
+          enemies.push({x, y, w:eW, h:eH, alive:true, hp:1, maxHp:1, dmg:0, dying:0});
+        }
+      }
+    }
+    enemies._speedMul = 1.0;
+  } else if (level===2) {
+    // letter r — bigger, 3 HP with color overlays
+    const p = pattern_r();
+    const cell = 22, scale=3.0; const eW=72, eH=72;
+    const cols=p[0].length, rows=p.length;
+    const totalW=cols*cell*scale;
+    const offsetX=(W-totalW)/2, offsetY=70;
+    for(let r=0;r<rows;r++){ for(let c=0;c<cols;c++){ if(p[r][c]==='1'){ const x=offsetX+c*cell*scale; const y=offsetY+r*cell*scale; enemies.push({x,y,w:eW,h:eH,alive:true,hp:3,maxHp:3,dmg:0,dying:0}); } }}
+    enemies._speedMul = 1.35;
+  } else {
+    // level 3: letter y — fastest
+    const p = pattern_y();
+    const cell = 22, scale=3.0; const eW=64, eH=64;
+    const cols=p[0].length, rows=p.length;
+    const totalW=cols*cell*scale;
+    const offsetX=(W-totalW)/2, offsetY=70;
+    for(let r=0;r<rows;r++){ for(let c=0;c<cols;c++){ if(p[r][c]==='1'){ const x=offsetX+c*cell*scale; const y=offsetY+r*cell*scale; enemies.push({x,y,w:eW,h:eH,alive:true,hp:1,maxHp:1,dmg:0,dying:0}); } }}
+    enemies._speedMul = 1.55;
+  }
+}
+
+// Visuals
+function neonBG(alt=false){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, alt?'#201300':'#080b1a');
+  g.addColorStop(1, alt?'#3b1f00':'#0b1020');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle= alt?'rgba(255,209,102,.25)':'rgba(59,130,246,.25)';
+  for(let y=60;y<H;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  for(let x=0;x<W;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  ctx.fillStyle='rgba(255,255,255,.03)'; for(let y=0;y<H;y+=4) ctx.fillRect(0,y,W,1);
+}
+function roundRect(x,y,w,h,r,fill=true){
+  ctx.beginPath(); ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath(); fill?ctx.fill():ctx.stroke();
+}
+function drawBurger(b,small=false){
+  const {x,y,w,h}=b; ctx.save(); ctx.shadowBlur=small?8:16; ctx.shadowColor='#fb923c';
+  ctx.fillStyle='#f59e0b'; roundRect(x,y,w,h*0.45,8,true);
+  ctx.fillStyle='#7c3aed'; roundRect(x,y+h*0.45,w,h*0.18,6,true);
+  ctx.fillStyle='#22c55e'; roundRect(x,y+h*0.63,w,h*0.10,6,true);
+  ctx.fillStyle='#d97706'; roundRect(x,y+h*0.73,w,h*0.24,8,true); ctx.restore();
+}
+function drawCowIcon(x,y,dim=20,disabled=false,progress=1){
+  ctx.save();
+  ctx.translate(x,y);
+  // background ring
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = '#a7f3d0'; ctx.beginPath(); ctx.arc(0,0,dim,0,Math.PI*2); ctx.fill();
+  ctx.globalAlpha = 1;
+  // cooldown arc
+  if(progress<1){
+    ctx.strokeStyle='#10b981'; ctx.lineWidth=4;
+    ctx.beginPath(); ctx.arc(0,0,dim*0.9,-Math.PI/2,-Math.PI/2 + Math.PI*2*progress); ctx.stroke();
+  }
+  // cow glyph
+  ctx.shadowBlur=10; ctx.shadowColor=disabled?'#6b7280':'#e5e7eb';
+  ctx.fillStyle=disabled?'#6b7280':'#e5e7eb';
+  roundRect(-dim*0.7,-dim*0.5,dim*1.4,dim*0.9,6,true);
+  ctx.fillStyle=disabled?'#374151':'#111827';
+  roundRect(-dim*0.45,-dim*0.1,dim*0.25,dim*0.25,3,true);
+  ctx.restore();
+}
+function drawMiniBoss(){
+  if(!miniBoss || !miniBoss.alive) return;
+  const m = miniBoss;
+  ctx.save();
+  ctx.shadowBlur=18; ctx.shadowColor='#f59e0b'; ctx.strokeStyle='#f59e0b'; ctx.lineWidth=3;
+  roundRect(m.x,m.y,m.w,m.h,14,false);
+  if (enemyImg.complete) ctx.drawImage(enemyImg, m.x+6, m.y+6, m.w-12, m.h-12);
+  else { ctx.fillStyle = '#f59e0b'; ctx.fillRect(m.x+6, m.y+6, m.w-12, m.h-12); }
+  // HP bar
+  const pct = m.hp/m.maxHp;
+  ctx.fillStyle='#111827'; roundRect(m.x, m.y-12, m.w, 8, 4, true);
+  ctx.fillStyle='#f59e0b'; roundRect(m.x, m.y-12, m.w*pct, 8, 4, true);
+  ctx.restore();
+}
+function drawHUD(alt){
+  ctx.save();
+  ctx.shadowBlur=18; ctx.shadowColor=alt?'#ffd166':'#22d3ee'; ctx.fillStyle=alt?'#ffd166':'#22d3ee';
+  ctx.font='700 22px ui-monospace, Menlo, monospace';
+  ctx.fillText('SCORE '+String(score).padStart(5,'0'),20,36);
+  ctx.fillText('LEVEL '+level,220,36);
+  // Burger boost icons with cooldown overlay
+  ctx.font='700 18px ui-monospace, Menlo, monospace'; ctx.fillText('BOOST:',360,36);
+  const now = performance.now();
+  const cdProg = Math.min(1,(now - lastBurger)/BURGER_CD);
+  for(let i=0;i<5;i++){
+    ctx.save();
+    const x = 460+i*28, y=18;
+    ctx.globalAlpha = i >= burgerBoosts ? 0.25 : 1;
+    drawBurger({x,y,w:20,h:20}, true);
+    // cooldown veil on the first available icon
+    if (i === 5-burgerBoosts && cdProg < 1) {
+      ctx.globalAlpha = 0.55; ctx.fillStyle='#111827'; roundRect(x,y,20,20,6,true);
+      ctx.globalAlpha = 1; ctx.fillStyle='#10b981'; ctx.fillRect(x, y+20*(1-cdProg), 20, 20*cdProg);
+    }
+    ctx.restore();
+  }
+  // Cow icon + cooldown ring
+  const cowProg = Math.min(1,(now - lastCow)/COW_CD);
+  drawCowIcon(610,28,14, cowBoosts<=0, cowProg);
+  ctx.restore();
+}
+function drawPlayer(alt){
+  ctx.save(); ctx.translate(player.x, player.y);
+  ctx.shadowBlur=18; ctx.shadowColor=alt?'#ffd166':'#a78bfa';
+  ctx.fillStyle=alt?'#ffb703':'#c4b5fd'; roundRect(0,0,player.w,player.h,8,true);
+  ctx.fillStyle=alt?'#fff':'#22d3ee'; roundRect(player.w/2-8,-8,16,12,6,true);
+  ctx.restore();
+}
+function drawEnemies(alt){
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+    ctx.save(); ctx.shadowBlur=14; ctx.shadowColor='#f472b6'; ctx.strokeStyle='#f472b6'; ctx.lineWidth=2;
+    roundRect(e.x,e.y,e.w,e.h,10,false);
+    if (enemyImg.complete) ctx.drawImage(enemyImg, e.x+4, e.y+4, e.w-8, e.h-8);
+    else { ctx.fillStyle='#f472b6'; ctx.fillRect(e.x+6, e.y+6, e.w-12, e.h-12); }
+    if (level===2) {
+      const hits = (e.maxHp - e.hp);
+      if (e.dying>0) { ctx.globalAlpha = Math.min(1, e.dying/10); ctx.fillStyle = '#ef4444'; ctx.fillRect(e.x+4, e.y+4, e.w-8, e.h-8); }
+      else if (hits===1) { ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffd166'; ctx.fillRect(e.x+4, e.y+4, e.w-8, e.h-8); }
+      else if (hits===2) { ctx.globalAlpha = 0.35; ctx.fillStyle = '#fb923c'; ctx.fillRect(e.x+4, e.y+4, e.w-8, e.h-8); }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  });
+}
+
+// Mechanics
+function shoot(){
+  const now=performance.now(); if(now-lastShot<200) return; lastShot=now;
+  bullets.push({x:player.x-2+player.w/2, y:player.y-14, w:4, h:14, vy:-9});
+  if(SFX.beep) SFX.beep(520);
+}
+function shootBurger(){
+  const now=performance.now();
+  if (burgerBoosts<=0 || (now-lastBurger) < BURGER_CD) return;
+  burgers.push({x:player.x+player.w/2-20,y:player.y-40,w:40,h:40,vy:-7});
+  burgerBoosts--; lastBurger = now; if(SFX.wah) SFX.wah();
+}
+function launchCow(){
+  const now=performance.now();
+  if (cowBoosts<=0 || (now-lastCow) < COW_CD) return;
+  cows.push({x:player.x+player.w/2, y:player.y-20, vy:-6, size:48, exploding:false});
+  cowBoosts--; lastCow = now; if(SFX.cow) SFX.cow();
+  // Spawn mini-boss at center
+  miniBoss = {x:W/2-80, y:H/2-120, w:160, h:110, hp:12, maxHp:12, alive:true};
+}
+function explodeCow(){
+  // wipe all enemies
+  enemies.forEach(e=>{ if(e.alive){ e.alive=false; score += (level===1?10: level===2?20:30); } });
+  if(SFX.boom) SFX.boom(); if(SFX.win) SFX.win();
+  // visual flash
+  ctx.save(); ctx.globalAlpha=0.25; ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H); ctx.restore();
+}
+
+function hit(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+
+function loop(){
+  if(!running) return;
+  step++;
+  const alt = (level>1);
+  // input
+  if(keys['ArrowLeft']) player.x-=player.speed;
+  if(keys['ArrowRight']) player.x+=player.speed;
+  player.x=Math.max(20, Math.min(W-80, player.x));
+  if(keys[' ']) shoot();
+  if(keys['a']||keys['A']){ shootBurger(); keys['a']=keys['A']=false; }
+  if(keys['s']||keys['S']){ launchCow(); keys['s']=keys['S']=false; }
+
+  // move bullets/burgers
+  bullets.forEach(b=>b.y+=b.vy); bullets=bullets.filter(b=>b.y>-20);
+  burgers.forEach(b=>b.y+=b.vy); burgers=burgers.filter(b=>b.y>-60);
+
+  // move cows; if mini-boss exists, cow must collide with it first; then explosion
+  cows.forEach(c=>{
+    if(c.exploding) return;
+    c.y += c.vy;
+    // if reaches center and miniboss present, collide
+    if (miniBoss && miniBoss.alive && c.y <= (miniBoss.y+miniBoss.h/2)) {
+      // impact reduces mini-boss HP over few frames
+      miniBoss.hp -= 4;
+      if (miniBoss.hp <= 0) { miniBoss.alive=false; c.exploding=true; explodeCow(); }
+    } else if (!miniBoss && c.y <= H/2) {
+      // fallback: explode at center even without miniboss
+      c.exploding=true; explodeCow();
+    }
+  });
+  cows = cows.filter(c=>!c.exploding);
+
+  // move enemies
+  const base = 1.2*(1+(level-1)*0.25);
+  const dx=(step%120<60?1:-1)*base*(enemies._speedMul||1);
+  const dy=(step%180===0?8:0);
+  let bottom=0, alive=0;
+  enemies.forEach(e=>{ if(!e.alive) return; if (e.dying>0) e.dying--; e.x+=dx; e.y+=dy; bottom=Math.max(bottom,e.y+e.h); alive++; });
+
+  // bullet collisions
+  for(const b of bullets) for(const e of enemies) if(e.alive && e.dying===0 && hit(b,e)){
+    e.hp--; b.y=-9999; if(e.hp<=0){ e.dying=10; setTimeout(()=>{ e.alive=false; }, 120); score+= (level===1?10: level===2?20:30); if(SFX.boom) SFX.boom(); } else { if(SFX.beep) SFX.beep(300); }
+  }
+  // burger collisions (piercing)
+  for(const B of burgers) for(const e of enemies) if(e.alive && e.dying===0 && hit(B,e)){
+    e.hp--; if(e.hp<=0){ e.dying=10; setTimeout(()=>{ e.alive=false; }, 120); score+= (level===1?10: level===2?20:30); }
+  }
+
+  // win/lose
+  if(alive===0) {
+    running=false; if(SFX.win) SFX.win();
+    if (level===1) showPrizeL1();
+    else if (level===2) showPrizeL2();
+    else showFinalWin();
+  }
+  if(bottom>player.y-10){ gameOver=true; running=false; statusEl.textContent='Game Over. Reload to try again.'; }
+
+  // draw
+  ctx.clearRect(0,0,W,H); neonBG(alt); drawHUD(alt); drawPlayer(alt);
+  ctx.fillStyle = alt ? '#ffd166' : '#22d3ee'; bullets.forEach(b=>ctx.fillRect(b.x,b.y,b.w,b.h));
+  burgers.forEach(B=>drawBurger(B));
+  // draw cows
+  cows.forEach(c=>{
+    const {x,y,size=48}=c;
+    ctx.save(); ctx.shadowBlur=14; ctx.shadowColor='#bde0fe';
+    ctx.fillStyle='#bde0fe'; roundRect(x-size/2, y-size/2, size, size*0.65, 12, true);
+    ctx.fillStyle='#1f2937'; roundRect(x-size*0.3, y-size*0.15, size*0.2, size*0.2, 4, true);
+    ctx.fillStyle='#ef4444'; roundRect(x-size*0.12, y+size*0.05, size*0.24, size*0.14, 6, true);
+    ctx.restore();
+  });
+  drawEnemies(alt);
+  drawMiniBoss();
+  requestAnimationFrame(loop);
+}
+
+// Prize overlays
+function showPrizeL1(){
+  bossCtx.clearRect(0,0,240,240);
+  if (enemyImg.complete) bossCtx.drawImage(enemyImg, 0,0,240,240);
+  else { bossCtx.fillStyle='#f472b6'; bossCtx.fillRect(0,0,240,240); }
+  prizeL1.style.display='flex';
+  statusEl.textContent = 'Stage 1 complete — claim your beer prize!';
+}
+function showPrizeL2(){
+  bossCtx2.clearRect(0,0,240,240);
+  if (enemyImg.complete) bossCtx2.drawImage(enemyImg, 0,0,240,240);
+  else { bossCtx2.fillStyle='#f472b6'; bossCtx2.fillRect(0,0,240,240); }
+  prizeL2.style.display='flex';
+  statusEl.textContent = 'Stage 2 complete — free burger unlocked!';
+}
+function showFinalWin(){
+  finalWin.style.display='flex';
+  statusEl.textContent = 'All stages complete!';
+}
+
+// input: don't block typing inside inputs
+window.addEventListener('keydown', (e)=>{ 
+  if (isTypingInInput(e)) return; 
+  if (['ArrowLeft','ArrowRight',' ','a','A','s','S'].includes(e.key)) e.preventDefault(); 
+  keys[e.key]=true; 
+});
+window.addEventListener('keyup', (e)=>{ if (isTypingInInput(e)) return; keys[e.key]=false; });
+
+// buttons
+startBtn.addEventListener('click', ()=>{ 
+  if (running) return; 
+  // init audio + reset everything
+  if(!audioCtx) initAudio(); 
+  level=1; score=0; burgerBoosts=5; cowBoosts=1; lastBurger=-BURGER_CD; lastCow=-COW_CD;
+  bullets.length=0; burgers.length=0; cows.length=0; miniBoss=null;
+  resetEnemies(); running=true; prizeL1.style.display='none'; prizeL2.style.display='none'; finalWin.style.display='none'; 
+  statusEl.textContent='Stage 1 — use ← →, Space, A (x5, cooldown), S (cow bomb x1).'; 
+  cvs.focus(); requestAnimationFrame(loop); 
+});
+
+// email claim flow
+emailForm.addEventListener('submit', (e)=>{ e.preventDefault(); const email=emailInput.value.trim(); if(!email) return; l1Claimed.style.display='block'; nextBtn.disabled=false; statusEl.textContent='Prize sent (simulation) to '+email+' — Continue to Stage 2.'; });
+nextBtn.addEventListener('click', ()=>{ prizeL1.style.display='none'; level=2; bullets.length=0; burgers.length=0; cows.length=0; burgerBoosts=5; cowBoosts=1; lastBurger=-BURGER_CD; lastCow=-COW_CD; miniBoss=null; resetEnemies(); running=true; statusEl.textContent='Stage 2 — faster, bigger, 3‑hit enemies (color overlay).'; requestAnimationFrame(loop); });
+nextBtn2.addEventListener('click', ()=>{ prizeL2.style.display='none'; level=3; bullets.length=0; burgers.length=0; cows.length=0; burgerBoosts=5; cowBoosts=1; lastBurger=-BURGER_CD; lastCow=-COW_CD; miniBoss=null; resetEnemies(); running=true; statusEl.textContent='Stage 3 — final shape Y!'; requestAnimationFrame(loop); });
+restartBtn.addEventListener('click', ()=>{ finalWin.style.display='none'; level=1; score=0; bullets.length=0; burgers.length=0; cows.length=0; burgerBoosts=5; cowBoosts=1; lastBurger=-BURGER_CD; lastCow=-COW_CD; miniBoss=null; resetEnemies(); running=true; statusEl.textContent='Stage 1 — use ← →, Space, A, S.'; requestAnimationFrame(loop); });
+
+})();
+</script>
+</body>
+</html>
